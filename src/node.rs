@@ -184,7 +184,7 @@ impl Node {
     async fn answer_fs(&self, fs: &Value, client_nonce: &[u8]) -> Result<Value> {
         let path = fs.get("path").and_then(Value::as_str).context("fs challenge without path")?;
         let cookie = std::fs::read(path).with_context(|| format!("reading rtc-node's auth cookie {path}"))?;
-        let node_nonce = fs.get("nonce").and_then(Value::as_str).and_then(|n| unhex(n)).context("fs challenge without nonce")?;
+        let node_nonce = fs.get("nonce").and_then(Value::as_str).and_then(unhex).context("fs challenge without nonce")?;
         let proof = |label: &str| {
             let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&cookie).expect("HMAC takes any key");
             mac.update(label.as_bytes());
