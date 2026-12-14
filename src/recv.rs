@@ -87,7 +87,7 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
 async fn open(node: &Node, identity: &crate::node::Identity, invite: &Invite) -> Result<Channel> {
     let started = Instant::now();
     loop {
-        let error = match node.open(&invite.peer, &protocol(&invite.token), invite.hint.as_deref(), identity).await {
+        let error = match node.open(&invite.peer, &protocol(&invite.id), invite.hint.as_deref(), identity).await {
             Ok(channel) => return Ok(channel),
             Err(e) => e,
         };

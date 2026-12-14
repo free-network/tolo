@@ -165,7 +165,7 @@ export async function receive(
   { onProgress, overwrite, onLooking }: { onProgress: (p: Progress) => void; overwrite: (paths: string[]) => boolean; onLooking: () => void }
 ) {
   const invite = parseInvite(text);
-  const channel = await open(node, invite.peer, await protocolFor(invite.token), invite.hint, onLooking);
+  const channel = await open(node, invite.peer, protocolFor(invite.id), invite.hint, onLooking);
   const inbox = new Inbox(channel);
   const next = async (): Promise<Msg> => {
     const msg = await inbox.next();

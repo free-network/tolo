@@ -1,12 +1,13 @@
 // The /tolo/1 protocol and invite codes, as the CLI has them (DESIGN.md). Keep the two in step.
 
 import { Encoder } from 'cbor-x';
-import { blake3, createBLAKE3 } from 'hash-wasm';
+import { createBLAKE3 } from 'hash-wasm';
 
 export const VERSION = 1;
 
-/** The invite's own protocol, `/tolo/1/<id>`, so one tab can share several invites at once. */
-export const protocolFor = async (token: Uint8Array) => `/tolo/1/${(await blake3(token)).slice(0, 16)}`;
+/** The invite's own protocol, `/tolo/1/<id in hex>`, so one tab can share several invites at
+ * once. The id is random, unrelated to the token: every peer connected to the sender sees it. */
+export const protocolFor = (id: Uint8Array) => `/tolo/1/${[...id].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 /** 256 KiB keeps libp2p-rtc's 4 MiB channel window full. */
 export const CHUNK = 256 * 1024;
 export const LINK_BASE = 'https://free-network.github.io/tolo/#';
@@ -42,6 +43,7 @@ export function decode(bytes: Uint8Array): Msg {
 
 export interface Invite {
   peer: string;
+  id: Uint8Array;
   token: Uint8Array;
   hint?: string;
 }
@@ -61,22 +63,24 @@ export function unb64url(text: string): Uint8Array | undefined {
   }
 }
 
-export function formatInvite({ peer, token, hint }: Invite): string {
-  return `tolo1.${peer}.${b64url(token)}${hint ? `.${hint}` : ''}`;
+export function formatInvite({ peer, id, token, hint }: Invite): string {
+  return `tolo1.${peer}.${b64url(id)}.${b64url(token)}${hint ? `.${hint}` : ''}`;
 }
 
 /** Accepts the bare code or a link with the code as its fragment. */
 export function parseInvite(text: string): Invite {
   text = text.trim();
   const code = text.includes('#') ? text.slice(text.lastIndexOf('#') + 1) : text;
-  const [prefix, peer, token, ...rest] = code.split('.');
+  const [prefix, peer, id, token, ...rest] = code.split('.');
   if (prefix !== 'tolo1') throw new Error('not a tolo invite (it starts with `tolo1.`)');
   if (!peer || !BASE58.test(peer)) throw new Error("the invite's peer id is malformed");
+  const idBytes = id === undefined ? undefined : unb64url(id);
+  if (!idBytes || idBytes.length !== 8) throw new Error("the invite's id is malformed");
   const bytes = token === undefined ? undefined : unb64url(token);
   if (!bytes || bytes.length !== 16) throw new Error("the invite's token is malformed");
   const hint = rest.length ? rest.join('.') : undefined;
   if (hint !== undefined && !hint.startsWith('rtc1.')) throw new Error("the invite's hint is malformed");
-  return { peer, token: bytes, hint };
+  return { peer, id: idBytes, token: bytes, hint };
 }
 
 // --- receiving -----------------------------------------------------------------------------

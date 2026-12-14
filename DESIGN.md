@@ -18,7 +18,7 @@ sender                                                   receiver
 tolo send ./photos --downloads 3
   ├ connect to rtc-node (CLI) / start in-page node (web)
   ├ hash files, register /tolo/1/<id>
-  └ print invite: tolo1.<peer>.<token>  ──(out of band)──▶ tolo recv <invite>
+  └ print invite: tolo1.<peer>.<id>.<token> ──▶ tolo recv <invite>
                                                             ├ connect to rtc-node / start node
                                                             └ open(peer, /tolo/1/<id>, {hint?})
             ◀─────────────── hello {token} ──────────────────┤
@@ -34,16 +34,18 @@ The sender's tool must keep running: nothing is uploaded anywhere. libp2p-rtc pi
 ## Invite code
 
 ```
-tolo1.<peer id>.<token>            short (default), ~80 characters
-tolo1.<peer id>.<token>.<hint>     long (--long, and always with --onion), ~600 characters
+tolo1.<peer id>.<id>.<token>            short (default), ~92 characters
+tolo1.<peer id>.<id>.<token>.<hint>     long (--long, and always with --onion), ~610 characters
 ```
 
 - `peer id`: the sender's PeerId (base58, as libp2p prints it). `open` needs it, and reading it
   out of the hint would mean decoding a signed envelope.
+- `id`: 8 random bytes, base64url without padding. Names the invite's protocol (see *Wire
+  protocol*). Random, not derived from the token: every peer connected to the sender sees it.
 - `token`: 16 random bytes, base64url without padding. Authorizes downloads of this invite. It
   never leaves the sender's process except inside the invite.
 - `hint` (long form): the sender node's hint (`rtc1.…`) as `get_node_hint` / `node.hint` returns
-  it. It contains dots, so it comes last: split on the first three dots only.
+  it. It contains dots, so it comes last: split on the first four dots only.
 
 A short invite has the receiver's node find the sender by peer id (libp2p-rtc's gossipsub and
 DHT records). Those take a few seconds to spread after the sender's node starts (longer for a
@@ -75,12 +77,19 @@ dead when either runs out or the sender stops; state lives only in the sender's 
 
 ## Wire protocol: `/tolo/1`
 
-One libp2p-rtc channel per download, on the invite's own protocol `/tolo/1/<id>`: `<id>` is the
-first 16 hex digits of BLAKE3(token). One rtc-node registers a protocol for one session only, so
-a shared name would let only one `tolo send` run per machine (and one share per tab); with the
-id, each invite has its own, and opening a finished invite fails with libp2p's
-`unsupported_protocol`, which the receiver reports as "not shared any more". The id is a hash, so
-it doesn't reveal the token. Framing `messages` (reliable, ordered,
+One libp2p-rtc channel per download, on the invite's own protocol `/tolo/1/<id>`, `<id>` in hex.
+One rtc-node registers a protocol for one session only, so a shared name would let only one
+`tolo send` run per machine (and one share per tab); with the id, each invite has its own, and
+opening a finished invite fails with libp2p's `unsupported_protocol`, which the receiver reports
+as "not shared any more".
+
+Registered protocols are public: identify lists them to every connected peer (relays, mesh
+peers, DHT neighbours). So the id is random rather than derived from the token, and grants
+nothing: `hello` still needs the token. What peers learn is that the node shares with tolo, how
+many invites it has open and for how long. A derived id would also become an offline guessing
+oracle if tokens were ever short (word codes).
+
+Framing `messages` (reliable, ordered,
 survives connection changes; 16 MiB per message, a window of 16 messages / 4 MiB). Each message
 is one CBOR map with a `t` field.
 

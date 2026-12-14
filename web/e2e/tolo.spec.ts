@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { encode, protocolFor } from '../src/lib/proto';
+import { encode, formatInvite, parseInvite, protocolFor } from '../src/lib/proto';
 
 const tolo = process.env.TOLO!;
 const page = (invite = '') => `./?bootstrap=${encodeURIComponent(process.env.RELAY_WS!)}${invite && `#${invite}`}`;
@@ -13,7 +13,10 @@ const senders: ChildProcess[] = [];
 test.afterEach(() => senders.splice(0).forEach((c) => c.kill()));
 
 test('the wire format and protocol ids match the CLI (src/proto.rs)', async () => {
-  expect(await protocolFor(new Uint8Array(16))).toBe('/tolo/1/e572dff82304700b');
+  expect(protocolFor(new Uint8Array([0, 1, 2, 3, 0xfc, 0xfd, 0xfe, 0xff]))).toBe('/tolo/1/00010203fcfdfeff');
+  const invite = { peer: '12D3KooWLu2o', id: new Uint8Array(8).fill(3), token: new Uint8Array(16).fill(7) };
+  expect(parseInvite(`https://x/#${formatInvite(invite)}`)).toEqual({ ...invite, hint: undefined });
+  expect(() => parseInvite('tolo1.12D3KooWLu2o.' + 'B'.repeat(22))).toThrow(/id/);
   expect([...encode({ t: 'done' })]).toEqual([0xa1, 0x61, 0x74, 0x64, 0x64, 0x6f, 0x6e, 0x65]);
 });
 

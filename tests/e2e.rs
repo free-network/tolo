@@ -157,7 +157,7 @@ fn transfers() {
 
     // Short invite: bob finds alice by peer id.
     let (mut sender, invite) = send(&alice, &[src.to_str().unwrap(), "--downloads", "2"]);
-    assert!(invite.len() < 90, "{invite}");
+    assert!(invite.len() < 100, "{invite}");
     let out = net.dir.path().join("bob-out");
     assert!(recv(&bob, &invite, &out, &[]).status.success());
     same(&src, &out.join("photos"));
@@ -166,14 +166,17 @@ fn transfers() {
     assert!(recv(&bob, &invite, &out, &[]).status.success());
     assert!(!wait_exit_soon(&mut sender), "bob counts once: one place left");
 
-    // A wrong token names another invite's protocol: nobody shares that one.
-    let wrong = {
-        let (head, token) = invite.rsplit_once('.').unwrap();
-        format!("{head}.{}", if token.starts_with('A') { token.replacen('A', "B", 1) } else { format!("A{}", &token[1..]) })
-    };
-    let refused = recv(&carol, &wrong, &net.dir.path().join("nothing"), &[]);
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("isn't sharing this invite"));
+    // A wrong token is refused; a wrong id names an invite nobody shares.
+    let flip = |part: &str| if part.starts_with('A') { part.replacen('A', "B", 1) } else { format!("A{}", &part[1..]) };
+    let parts: Vec<&str> = invite.split('.').collect();
+    for (wrong, says) in [
+        (format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], flip(parts[3])), "bad_token"),
+        (format!("{}.{}.{}.{}", parts[0], parts[1], flip(parts[2]), parts[3]), "isn't sharing this invite"),
+    ] {
+        let refused = recv(&carol, &wrong, &net.dir.path().join("nothing"), &[]);
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains(says), "{wrong}");
+    }
 
     // Carol resumes a part file, refetches a corrupt one, and needs --force over a different file.
     let out = net.dir.path().join("carol-out").join("photos");

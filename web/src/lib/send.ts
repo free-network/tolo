@@ -53,6 +53,7 @@ export async function fromDrop(items: DataTransferItemList): Promise<{ picked: P
 }
 
 export class Sharing extends EventTarget {
+  readonly id = crypto.getRandomValues(new Uint8Array(8));
   readonly token = crypto.getRandomValues(new Uint8Array(16));
   readonly admission: Admission;
 
@@ -67,11 +68,11 @@ export class Sharing extends EventTarget {
   }
 
   invite(long: boolean): string {
-    return formatInvite({ peer: this.node.peerId, token: this.token, hint: long ? this.node.hint : undefined });
+    return formatInvite({ peer: this.node.peerId, id: this.id, token: this.token, hint: long ? this.node.hint : undefined });
   }
 
   async start() {
-    await this.node.register(await protocolFor(this.token), (channel) => this.serve(channel));
+    await this.node.register(protocolFor(this.id), (channel) => this.serve(channel));
   }
 
   private log(text: string) {
