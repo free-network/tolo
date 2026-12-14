@@ -145,7 +145,7 @@ impl Node {
         let regular = if onion { Value::Bool(false) } else { json!({ "tor": true }) };
         let mut reply = self
             .request("hello", json!({
-                "version": 3, "app": "tolo", "scopes": { "protocols": ["/tolo/"] },
+                "version": 3, "app": "tolo", "scopes": { "protocols": ["/tolo/"], "status": false },
                 "regular": regular, "onionOnly": onion, "auth": auth,
             }))
             .await?;

@@ -68,8 +68,8 @@ dead when either runs out or the sender stops; state lives only in the sender's 
   localStorage, so both stay the same across retries.
 - A new receiver is admitted while `completed + in progress < N`. A receiver in progress that has
   had no open channel for 10 min loses its place.
-- A download counts when the receiver sends `done`. The same receiver may reconnect and resume
-  until then.
+- A receiver counts as done when it sends `done`. It may reconnect and resume until then, and
+  download again after, without taking another place.
 
 ## Wire protocol: `/tolo/1`
 
@@ -178,12 +178,16 @@ tests/             end-to-end tests
 
 ## Testing
 
-- CLI ↔ CLI end to end: two rtc-nodes on loopback, send a tree with empty files, an empty
-  directory and an executable; kill the receiver halfway and resume; a tampered part file; an
-  invite past `--downloads` and past `--expires`; a manifest with hostile paths. `--onion` on
-  both ends over libp2p-rtc's private Tor network (chutney, NixOS VM test).
-- Browser ↔ CLI end to end with Playwright, both directions.
-- CI runs both on Linux, and the CLI tests on macOS and Windows.
+- Unit tests (`cargo test`): invite parsing, the wire format, admission, path checks (hostile
+  manifests), tree scanning.
+- CLI ↔ CLI end to end (`tests/e2e.rs`): a relay and one rtc-node per user on loopback, fresh
+  identities. A tree with an empty file, an empty directory, an executable and a 5 MB file, over
+  a short and a long invite; a resumed part file and a corrupt one; a conflict without and with
+  `--force`; a wrong token; the sender stopping after `--downloads` and at `--expires`. Needs
+  `rtc-node` on PATH or `RTC_NODE`.
+- `--onion` on both ends over the live Tor network: `cargo test --test e2e -- --ignored`.
+- Browser ↔ CLI end to end with Playwright, both directions (`web/e2e/`).
+- CI runs the CLI tests on Linux, macOS and Windows, and the browser tests on Linux.
 
 ## Later
 

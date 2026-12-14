@@ -1,7 +1,7 @@
 //! `tolo send`: hash the files, register `/tolo/1`, print the invite and serve downloads until
 //! the invite runs out (DESIGN.md, *Invite lifetime*, *Wire protocol*).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -103,12 +103,12 @@ fn is_exec(_: &std::fs::Metadata) -> bool {
     false
 }
 
-/// Who may download: at most `limit` receivers completed or in progress (DESIGN.md, *Invite
-/// lifetime*).
+/// Who may download: at most `limit` receivers, completed or in progress (DESIGN.md, *Invite
+/// lifetime*). A receiver that completed may download again without taking another place.
 struct Admission {
     limit: usize,
     deadline: Instant,
-    completed: usize,
+    completed: HashSet<String>,
     /// In progress: open channels, and since when none is open.
     active: HashMap<String, (usize, Instant)>,
 }
@@ -123,7 +123,7 @@ impl Admission {
             *open += 1;
             return Ok(());
         }
-        if self.completed + self.active.len() >= self.limit {
+        if !self.completed.contains(peer) && self.completed.len() + self.active.len() >= self.limit {
             return Err(Msg::error("used_up", "this invite has no downloads left"));
         }
         self.active.insert(peer.to_owned(), (1, now));
@@ -133,7 +133,7 @@ impl Admission {
     fn left(&mut self, peer: &str, completed: bool, now: Instant) {
         if completed {
             self.active.remove(peer);
-            self.completed += 1;
+            self.completed.insert(peer.to_owned());
         } else if let Some((open, since)) = self.active.get_mut(peer) {
             *open -= 1;
             *since = now;
@@ -142,7 +142,7 @@ impl Admission {
 
     fn finished(&self, now: Instant) -> bool {
         let open = self.active.values().any(|(open, _)| *open > 0);
-        !open && (self.completed >= self.limit || now >= self.deadline)
+        !open && (self.completed.len() >= self.limit || now >= self.deadline)
     }
 }
 
@@ -172,7 +172,7 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
     let admission = Arc::new(Mutex::new(Admission {
         limit: options.downloads,
         deadline: Instant::now() + options.expires,
-        completed: 0,
+        completed: HashSet::new(),
         active: HashMap::new(),
     }));
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -186,7 +186,7 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
             _ = tick.tick() => {
                 let admission = admission.lock().unwrap();
                 if admission.finished(Instant::now()) {
-                    if admission.completed >= admission.limit {
+                    if admission.completed.len() >= admission.limit {
                         eprintln!("tolo: all downloads done");
                     } else {
                         eprintln!("tolo: the invite expired");
@@ -219,7 +219,7 @@ async fn serve(mut channel: Channel, share: &Share, admission: &Mutex<Admission>
         admission.lock().unwrap().left(&peer, completed, Instant::now());
         if completed {
             let a = admission.lock().unwrap();
-            eprintln!("tolo: {} of {} downloads done", a.completed, a.limit);
+            eprintln!("tolo: {} of {} receivers done", a.completed.len(), a.limit);
         }
     }
 }
@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn admission() {
         let t0 = Instant::now();
-        let mut a = Admission { limit: 2, deadline: t0 + Duration::from_secs(3600), completed: 0, active: HashMap::new() };
+        let mut a = Admission { limit: 2, deadline: t0 + Duration::from_secs(3600), completed: HashSet::new(), active: HashMap::new() };
         assert!(a.admit("a", t0).is_ok());
         assert!(a.admit("a", t0).is_ok(), "the same receiver comes back");
         assert!(a.admit("b", t0).is_ok());
@@ -329,7 +329,11 @@ mod tests {
         assert!(a.admit("d", t0).is_err(), "b completed, c in progress");
         a.left("c", true, t0);
         assert!(a.finished(t0));
-        let mut e = Admission { limit: 5, deadline: t0, completed: 0, active: HashMap::new() };
+        assert!(a.admit("b", t0).is_ok(), "b completed: it may fetch again");
+        assert!(a.admit("d", t0).is_err());
+        a.left("b", true, t0);
+        assert_eq!(a.completed.len(), 2);
+        let mut e = Admission { limit: 5, deadline: t0, completed: HashSet::new(), active: HashMap::new() };
         assert!(matches!(e.admit("a", t0), Err(Msg::Error { code, .. }) if code == "expired"));
     }
 
