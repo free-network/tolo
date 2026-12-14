@@ -1,0 +1,21 @@
+{
+  "name": "tolo-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "astro": "^7.5.1",
+    "cbor-x": "^1.6.9",
+    "hash-wasm": "^4.13.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@playwright/test": "^1.66.0",
+    "typescript": "^6.0.3"
+  }
+}
