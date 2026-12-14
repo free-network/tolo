@@ -18,9 +18,9 @@ sender                                                   receiver
 tolo send ./photos --downloads 3
   ├ connect to rtc-node (CLI) / start in-page node (web)
   ├ register /tolo/1, hash files, build manifest
-  └ print invite: tolo1.<peer>.<token>.<hint>  ──(out of band)──▶ tolo recv <invite>
+  └ print invite: tolo1.<peer>.<token>  ──(out of band)──▶ tolo recv <invite>
                                                             ├ connect to rtc-node / start node
-                                                            └ open(peer, /tolo/1, {hint})
+                                                            └ open(peer, /tolo/1, {hint?})
             ◀─────────────── hello {token} ──────────────────┤
             ├─────────────── manifest ──────────────────────▶│
             ◀─────────────── get {file, offset} ─────────────┤  one file at a time
@@ -34,22 +34,27 @@ The sender's tool must keep running: nothing is uploaded anywhere. libp2p-rtc pi
 ## Invite code
 
 ```
-tolo1.<peer id>.<token>.<hint>
+tolo1.<peer id>.<token>            short (default), ~80 characters
+tolo1.<peer id>.<token>.<hint>     long (--long, and always with --onion), ~600 characters
 ```
 
 - `peer id`: the sender's PeerId (base58, as libp2p prints it). `open` needs it, and reading it
   out of the hint would mean decoding a signed envelope.
-- `token`: 32 random bytes, base64url without padding. Authorizes downloads of this invite. It
+- `token`: 16 random bytes, base64url without padding. Authorizes downloads of this invite. It
   never leaves the sender's process except inside the invite.
-- `hint`: the sender node's hint (`rtc1.…`) as `get_node_hint` / `node.hint` returns it, so the
-  first connection doesn't wait on discovery. It contains dots, so it comes last: split on the
-  first three dots only.
+- `hint` (long form): the sender node's hint (`rtc1.…`) as `get_node_hint` / `node.hint` returns
+  it. It contains dots, so it comes last: split on the first three dots only.
+
+A short invite has the receiver's node find the sender by peer id (libp2p-rtc's gossipsub and
+DHT records), which takes a few seconds the first time. The hint saves that lookup, and is the
+only way to reach an onion-only sender: onion-only nodes connect only over Tor, so their
+records can't be relied on. `--onion` therefore always prints the long form.
 
 As a link: `https://free-network.github.io/tolo/#<invite>`. The fragment never reaches the web
 server. `tolo recv` accepts the bare code or the link.
 
-An invite is about 600 characters (the hint is ~500). Short, typeable codes would need a
-rendezvous service; not planned.
+Word codes (magic-wormhole style) would need a rendezvous record in libp2p-rtc's DHT, which
+rtc-node doesn't offer to apps, and a PAKE against guessing: not planned.
 
 The channel is authenticated end to end to the sender's PeerId (Noise / TLS, also through
 relays), so the token travels in the clear inside it, and files need no extra encryption.
@@ -74,7 +79,7 @@ is one CBOR map with a `t` field.
 
 | dir | `t` | fields |
 |---|---|---|
-| R→S | `hello` | `v: 1`, `token: bytes(32)` |
+| R→S | `hello` | `v: 1`, `token: bytes(16)` |
 | S→R | `manifest` | `files: [{path, size, hash: bytes(32), exec: bool}]`, `dirs: [path]` |
 | R→S | `get` | `file: index`, `offset: u64` |
 | S→R | `data` | `file`, `offset`, `bytes` (256 KiB, the last one shorter) |
@@ -113,7 +118,7 @@ The manifest must fit one message: roughly 100k files. Past that, split it into 
 ## CLI
 
 ```
-tolo send <path>... [--downloads N] [--expires D]   # prints the invite and the link
+tolo send <path>... [--downloads N] [--expires D] [--long]   # prints the invite and the link
 tolo recv <invite|link> [-o DIR] [--force]
   --node ws://127.0.0.1:7700   # rtc-node to use
   --token T                    # for an rtc-node that isn't on this machine
@@ -150,7 +155,7 @@ A static site on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
 - `RtcNode.start()` on load; identity and known peers persist in localStorage.
 - **Send:** pick files or a folder (`<input type=file multiple>`, `webkitdirectory`) or drop them.
   The page hashes them (BLAKE3, in wasm), registers `/tolo/1` and shows the invite link with a
-  copy button. The invite lives as long as the tab.
+  copy button, and a "long link" switch that adds the hint. The invite lives as long as the tab.
 - **Receive:** opening a link with `#tolo1.…` starts the download.
   - With the File System Access API (`showDirectoryPicker`, Chromium): writes into the chosen
     directory with the same part files, resume and checks as the CLI.
