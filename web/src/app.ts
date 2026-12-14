@@ -2,13 +2,21 @@
 
 import { startNode, type RtcNode } from './lib/node';
 import { LINK_BASE } from './lib/proto';
-import { DownloadTarget, FolderTarget, receive, type Target } from './lib/recv';
+import { DownloadTarget, FolderTarget, receive, type FileProgress, type Target } from './lib/recv';
 import { Sharing, fromDrop, scan, type Picked } from './lib/send';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('status');
 const log = (list: string, text: string) => $(list).append(Object.assign(document.createElement('li'), { textContent: text }));
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`);
+
+/** A row of a file list: the path, and its size or state. */
+function fileRow(path: string, info: string) {
+  const li = document.createElement('li');
+  li.append(Object.assign(document.createElement('span'), { className: 'path', textContent: path, title: path }));
+  li.append(Object.assign(document.createElement('span'), { className: 'info', textContent: info }));
+  return li;
+}
 
 let picked: Picked[] = [];
 let dirs: string[] = [];
@@ -36,6 +44,10 @@ function showPicked() {
   const total = picked.reduce((n, p) => n + p.file.size, 0);
   $('picked').textContent = picked.length || dirs.length ? `${picked.length} files, ${size(total)}${dirs.length ? `, ${dirs.length} empty folders` : ''}` : 'Nothing picked yet.';
   $<HTMLButtonElement>('share').disabled = !picked.length && !dirs.length;
+  $('picked-list').replaceChildren(
+    ...[...picked].sort((a, b) => (a.path < b.path ? -1 : 1)).map((p) => fileRow(p.path, size(p.file.size))),
+    ...dirs.map((d) => fileRow(`${d}/`, 'empty folder'))
+  );
 }
 
 function pick(files: FileList | null) {
@@ -127,9 +139,26 @@ $('receive').addEventListener('click', async () => {
       target = new FolderTarget(await pickFolder.call(window, { mode: 'readwrite', id: 'tolo' }));
     }
     $('recv-status').textContent = 'Connecting…';
+    const list = $('recv-files');
+    list.replaceChildren();
+    const info = (f: FileProgress) =>
+      f.state === 'there' ? 'already there' : f.state === 'done' ? `${size(f.size)} ✓` : f.state === 'waiting' ? size(f.size) : `${Math.floor((f.got * 100) / (f.size || 1))}%`;
     const node = await nodeReady;
     await receive(node, inviteInput.value, target, {
       onProgress: (p) => {
+        if (list.children.length !== p.files.length) {
+          list.replaceChildren(
+            ...p.files.map((f) => {
+              const row = fileRow(f.path, info(f));
+              row.dataset.state = f.state;
+              return row;
+            })
+          );
+        } else if (p.changed !== undefined) {
+          const row = list.children[p.changed] as HTMLElement;
+          row.dataset.state = p.files[p.changed].state;
+          row.querySelector('.info')!.textContent = info(p.files[p.changed]);
+        }
         progress.hidden = false;
         progress.max = p.total || 1;
         progress.value = p.done;

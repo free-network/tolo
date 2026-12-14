@@ -168,6 +168,8 @@ byte strings, as ciborium writes them), hashes BLAKE3 via hash-wasm.
 - **Send:** pick files or a folder (`<input type=file multiple>`, `webkitdirectory`) or drop them.
   The page hashes them (BLAKE3, in wasm), registers the invite's protocol and shows the invite link with a
   copy button, and a "long link" switch that adds the hint. The invite lives as long as the tab.
+- Both sides list the files: the sender what it picked, with sizes; the receiver the manifest,
+  each file waiting, at some percent, done, or already there.
 - **Receive:** opening a link with `#tolo1.…` starts the download.
   - With the File System Access API (`showDirectoryPicker`, Chromium): writes into the chosen
     directory with the same part files, resume and checks as the CLI.

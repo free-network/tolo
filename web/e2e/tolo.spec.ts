@@ -59,6 +59,8 @@ test('the CLI sends, the browser saves into a folder', async ({ page: p }) => {
   await p.click('#receive');
   await expect(p.locator('#recv-status')).toHaveText(/^Done/, { timeout: 120_000 });
   expect(await send.exited).toBe(0);
+  await expect(p.locator('#recv-files .path')).toHaveText(['photos/big.bin', 'photos/empty.txt', 'photos/sub/small.txt']);
+  await expect(p.locator('#recv-files .info')).toHaveText([/✓$/, /✓$/, /✓$/]);
 
   const read = (path: string) =>
     p.evaluate(async (path) => {
@@ -116,6 +118,8 @@ for (const long of [false, true]) {
       { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('from the browser') },
     ]);
     await expect(p.locator('#picked')).toContainText('2 files');
+    await expect(p.locator('#picked-list .path')).toHaveText(['big.bin', 'note.txt']);
+    await expect(p.locator('#picked-list .info')).toHaveText(['1.9 MiB', '16 B']);
     await p.click('#share');
     await expect(p.locator('#send-result')).toBeVisible();
     if (long) await p.check('#long');

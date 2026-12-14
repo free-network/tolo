@@ -104,10 +104,21 @@ export class DownloadTarget implements Target {
   }
 }
 
+export interface FileProgress {
+  path: string;
+  size: number;
+  /** Bytes we have. */
+  got: number;
+  state: 'waiting' | 'receiving' | 'done' | 'there';
+}
+
 export interface Progress {
   total: number;
   done: number;
   file?: string;
+  files: FileProgress[];
+  /** The file whose row changed, if one did. */
+  changed?: number;
 }
 
 /** The SDK fails every `open` with `open_failed`; libp2p-rtc's message says which error it was
@@ -170,28 +181,39 @@ export async function receive(
     const dirs = manifest.dirs.map(safePath);
     for (const { entry } of files) if (entry.hash.length !== 32) throw new Error(`malformed manifest: hash of ${entry.path}`);
 
-    const progress: Progress = { total: files.reduce((n, f) => n + f.entry.size, 0), done: 0 };
+    const progress: Progress = {
+      total: files.reduce((n, f) => n + f.entry.size, 0),
+      done: 0,
+      files: files.map(({ entry }) => ({ path: entry.path, size: entry.size, got: 0, state: 'waiting' })),
+    };
     const todo: number[] = [];
     const conflicts: string[] = [];
     for (const [i, { entry, parts }] of files.entries()) {
       const state = await target.existing(parts, entry);
-      if (state === 'same') progress.done += entry.size;
-      else {
+      if (state === 'same') {
+        progress.done += entry.size;
+        Object.assign(progress.files[i], { got: entry.size, state: 'there' });
+      } else {
         if (state === 'differs') conflicts.push(entry.path);
         todo.push(i);
       }
     }
+    onProgress(progress);
     if (conflicts.length && !overwrite(conflicts)) throw new Error(`not overwriting ${conflicts.join(', ')}`);
     for (const parts of dirs) await target.mkdir(parts);
 
     for (const index of todo) {
       const { entry, parts } = files[index];
+      const row = progress.files[index];
       progress.file = entry.path;
+      progress.changed = index;
+      row.state = 'receiving';
       let ok = false;
       for (let attempt = 0; attempt < 2 && !ok; attempt++) {
         const sink = await target.open(parts, entry);
         let offset = sink.offset;
         progress.done += offset;
+        row.got = offset;
         onProgress(progress);
         if (offset < entry.size) await inbox.send({ t: 'get', file: index, offset });
         while (offset < entry.size) {
@@ -202,15 +224,21 @@ export async function receive(
           await sink.write(msg.bytes);
           offset += msg.bytes.length;
           progress.done += msg.bytes.length;
+          row.got = offset;
           onProgress(progress);
         }
         ok = await sink.finish();
         if (!ok) progress.done -= entry.size;
       }
+      if (ok) {
+        row.state = 'done';
+        onProgress(progress);
+      }
       if (!ok) throw new Error(`${entry.path} doesn't match its hash after fetching it twice`);
     }
     await inbox.send({ t: 'done' });
     progress.file = undefined;
+    progress.changed = undefined;
     onProgress(progress);
     channel.close();
     // Until the sender closes too: `done` must reach it first.

@@ -48,6 +48,7 @@ const base = import.meta.env.BASE_URL;
           <label class="check"><input id="long" type="checkbox" /> Long link: includes this node's addresses, so it connects faster</label>
           <p id="send-status"></p>
         </div>
+        <ul id="picked-list" class="files" aria-label="Files to send"></ul>
         <ul id="send-log" class="log"></ul>
       </section>
 
@@ -61,6 +62,7 @@ const base = import.meta.env.BASE_URL;
         <p id="save-note" class="note"></p>
         <progress id="progress" hidden></progress>
         <p id="recv-status"></p>
+        <ul id="recv-files" class="files" aria-label="Files being received"></ul>
       </section>
     </main>
 
@@ -126,6 +128,14 @@ const base = import.meta.env.BASE_URL;
   .check { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.9rem; color: var(--muted); }
   .note, #picked { font-size: 0.9rem; color: var(--muted); }
   progress { width: 100%; accent-color: var(--accent); }
+  .files { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; font-size: 0.85rem; }
+  .files:empty { display: none; }
+  .files li { display: flex; gap: 1rem; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+  .files li:last-child { border-bottom: 0; }
+  .files .path { font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .files .info { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .files li[data-state='receiving'] .info { color: var(--ink); }
+  .files li[data-state='done'] .info { color: var(--accent); }
   .log { font-size: 0.85rem; color: var(--muted); padding-left: 1.1rem; overflow-wrap: anywhere; }
   footer { color: var(--muted); font-size: 0.9rem; padding-bottom: 2rem; }
   a { color: var(--accent); }
