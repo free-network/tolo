@@ -1,0 +1,3 @@
+mod invite;
+
+fn main() {}
