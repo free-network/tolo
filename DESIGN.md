@@ -157,7 +157,12 @@ tolo recv <invite|link> [-o DIR] [--force]
 
 ## Browser
 
-A static site on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
+A static site built with Astro (`web/`), on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
+The SDK isn't bundled: the page imports it at runtime from libp2p-rtc's site
+(`https://free-network.github.io/libp2p-rtc/web/dist/index.js`), the same origin as ours, so its
+wasm and proof-of-work worker load as built. `?sdk=` and `?bootstrap=` (repeatable) point it at
+another build and other relays, for tests. Messages are CBOR via cbor-x (plain maps, untagged
+byte strings, as ciborium writes them), hashes BLAKE3 via hash-wasm.
 
 - `RtcNode.start()` on load; identity and known peers persist in localStorage.
 - **Send:** pick files or a folder (`<input type=file multiple>`, `webkitdirectory`) or drop them.
@@ -180,7 +185,9 @@ A static site on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
 ```
 Cargo.toml, src/   the CLI
 web/               the site (deployed to GitHub Pages by CI)
-tests/             end-to-end tests
+tests/             CLI end-to-end tests
+web/e2e/           browser ↔ CLI end-to-end tests (Playwright)
+.github/workflows/ci.yml   tests on every push; deploys the site from trunk
 ```
 
 ## Testing
