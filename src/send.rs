@@ -11,7 +11,7 @@ use anyhow::{bail, ensure, Context, Result};
 
 use crate::invite::{Invite, Token};
 use crate::node::{ChanEvent, Channel, Node};
-use crate::proto::{FileEntry, Msg, CHUNK, PROTOCOL, VERSION};
+use crate::proto::{protocol, FileEntry, Msg, CHUNK, VERSION};
 
 /// A receiver in progress without an open channel for this long loses its place.
 const IDLE: Duration = Duration::from_secs(10 * 60);
@@ -151,10 +151,9 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
     eprintln!("tolo: hashing…");
     let share = Arc::new(Share::scan(&options.paths)?);
     let (node, identity, mut incoming) = Node::connect(node_url, token, onion).await?;
-    node.register(PROTOCOL).await?;
-
     let mut secret: Token = [0; 16];
     getrandom::fill(&mut secret).map_err(|e| anyhow::anyhow!("no OS randomness: {e}"))?;
+    node.register(&protocol(&secret)).await?;
     let invite = Invite { peer: identity.peer_id.clone(), token: secret, hint: (options.long || onion).then(|| identity.hint.clone()) };
     eprintln!(
         "tolo: sending {} files, {} bytes; {} download(s) within {}",

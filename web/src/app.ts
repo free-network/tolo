@@ -135,6 +135,7 @@ $('receive').addEventListener('click', async () => {
         progress.value = p.done;
         $('recv-status').textContent = p.file ? `${p.file} — ${size(p.done)} of ${size(p.total)}` : `Done: ${size(p.total)}.`;
       },
+      onLooking: () => ($('recv-status').textContent = "Can't reach the sender yet; trying again…"),
       overwrite: (paths) => confirm(`These exist and differ from what's being sent. Overwrite them?\n\n${paths.join('\n')}`),
     });
     debug.received = true;

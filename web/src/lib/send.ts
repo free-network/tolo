@@ -2,7 +2,7 @@
 // out (DESIGN.md, *Browser*, *Invite lifetime*).
 
 import { Inbox, type RtcChannel, type RtcNode } from './node';
-import { Admission, CHUNK, PROTOCOL, VERSION, formatInvite, hashBlob, sameBytes, type FileEntry, type Msg } from './proto';
+import { Admission, CHUNK, VERSION, protocolFor, formatInvite, hashBlob, sameBytes, type FileEntry, type Msg } from './proto';
 
 export interface Picked {
   /** `/`-separated, relative: the file's name, or its path under a picked folder. */
@@ -71,7 +71,7 @@ export class Sharing extends EventTarget {
   }
 
   async start() {
-    await this.node.register(PROTOCOL, (channel) => this.serve(channel));
+    await this.node.register(await protocolFor(this.token), (channel) => this.serve(channel));
   }
 
   private log(text: string) {

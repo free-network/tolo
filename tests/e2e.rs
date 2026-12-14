@@ -166,14 +166,14 @@ fn transfers() {
     assert!(recv(&bob, &invite, &out, &[]).status.success());
     assert!(!wait_exit_soon(&mut sender), "bob counts once: one place left");
 
-    // A wrong token is refused.
+    // A wrong token names another invite's protocol: nobody shares that one.
     let wrong = {
         let (head, token) = invite.rsplit_once('.').unwrap();
         format!("{head}.{}", if token.starts_with('A') { token.replacen('A', "B", 1) } else { format!("A{}", &token[1..]) })
     };
     let refused = recv(&carol, &wrong, &net.dir.path().join("nothing"), &[]);
     assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("bad_token"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("isn't sharing this invite"));
 
     // Carol resumes a part file, refetches a corrupt one, and needs --force over a different file.
     let out = net.dir.path().join("carol-out").join("photos");

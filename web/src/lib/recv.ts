@@ -2,7 +2,7 @@
 // resume, where the File System Access API exists; otherwise in memory, saved as downloads.
 
 import { Inbox, type RtcNode } from './node';
-import { PART, PROTOCOL, VERSION, hashBlob, parseInvite, safePath, sameBytes, type FileEntry, type Msg } from './proto';
+import { PART, VERSION, protocolFor, hashBlob, parseInvite, safePath, sameBytes, type FileEntry, type Msg } from './proto';
 
 /** Where the files go. */
 export interface Target {
@@ -110,23 +110,51 @@ export interface Progress {
   file?: string;
 }
 
+/** The SDK fails every `open` with `open_failed`; libp2p-rtc's message says which error it was
+ * (its `Error`'s Display, src/lib.rs). */
+function errorCode(err: Error & { code?: string }): string | undefined {
+  if (/^no addresses found for /.test(err.message)) return 'not_found';
+  if (/^the peer doesn't speak /.test(err.message)) return 'unsupported_protocol';
+  if (/^dial(ling)? /i.test(err.message)) return 'dial_failed';
+  return err.code;
+}
+
+/** How long to keep looking for a sender nobody knows yet. */
+const FIND_FOR_MS = 60_000;
+
+/** A sender is found through records that take a few seconds to spread after its node starts,
+ * and its first ones may lack the relay circuits it gets later, so `not_found` and `dial_failed`
+ * are retried for a while. */
+async function open(node: RtcNode, peer: string, protocol: string, hint: string | undefined, onLooking: () => void) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      return await node.open(peer, protocol, { hint });
+    } catch (e) {
+      const err = e as Error;
+      const code = errorCode(err);
+      if ((code === 'not_found' || code === 'dial_failed') && Date.now() - started < FIND_FOR_MS) {
+        onLooking();
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      if (code === 'not_found' || code === 'dial_failed') {
+        throw new Error(`can't reach the sender: is their tolo still running? A long invite connects faster. (${err.message})`);
+      }
+      if (code === 'unsupported_protocol') throw new Error("the sender isn't sharing this invite (any more)");
+      throw e;
+    }
+  }
+}
+
 export async function receive(
   node: RtcNode,
   text: string,
   target: Target,
-  { onProgress, overwrite }: { onProgress: (p: Progress) => void; overwrite: (paths: string[]) => boolean }
+  { onProgress, overwrite, onLooking }: { onProgress: (p: Progress) => void; overwrite: (paths: string[]) => boolean; onLooking: () => void }
 ) {
   const invite = parseInvite(text);
-  let channel;
-  try {
-    channel = await node.open(invite.peer, PROTOCOL, { hint: invite.hint });
-  } catch (e) {
-    const err = e as Error & { code?: string };
-    if (err.code === 'not_found' || err.code === 'dial_failed') {
-      throw new Error(`can't reach the sender: is their tolo still running? A long invite connects faster. (${err.message})`);
-    }
-    throw e;
-  }
+  const channel = await open(node, invite.peer, await protocolFor(invite.token), invite.hint, onLooking);
   const inbox = new Inbox(channel);
   const next = async (): Promise<Msg> => {
     const msg = await inbox.next();

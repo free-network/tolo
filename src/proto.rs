@@ -3,10 +3,15 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: &str = "/tolo/1";
 pub const VERSION: u32 = 1;
 /// 256 KiB keeps libp2p-rtc's 4 MiB channel window full.
 pub const CHUNK: usize = 256 * 1024;
+
+/// The invite's own protocol, `/tolo/1/<id>`, so one rtc-node (or one tab) can share several
+/// invites at once, and a receiver of a finished one is told so by libp2p.
+pub fn protocol(token: &[u8]) -> String {
+    format!("/tolo/1/{}", &blake3::hash(token).to_hex()[..16])
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
@@ -91,5 +96,7 @@ mod tests {
         assert_eq!(get("t").as_text(), Some("hello"));
         assert_eq!(get("token").as_bytes(), Some(&vec![0xab, 0xab]));
         assert_eq!(Msg::Done.encode(), [0xa1, 0x61, b't', 0x64, b'd', b'o', b'n', b'e']);
+        // The browser app's protocolFor gives the same (hash-wasm's BLAKE3).
+        assert_eq!(protocol(&[0; 16]), "/tolo/1/e572dff82304700b");
     }
 }

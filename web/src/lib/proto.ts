@@ -1,10 +1,12 @@
 // The /tolo/1 protocol and invite codes, as the CLI has them (DESIGN.md). Keep the two in step.
 
 import { Encoder } from 'cbor-x';
-import { createBLAKE3 } from 'hash-wasm';
+import { blake3, createBLAKE3 } from 'hash-wasm';
 
-export const PROTOCOL = '/tolo/1';
 export const VERSION = 1;
+
+/** The invite's own protocol, `/tolo/1/<id>`, so one tab can share several invites at once. */
+export const protocolFor = async (token: Uint8Array) => `/tolo/1/${(await blake3(token)).slice(0, 16)}`;
 /** 256 KiB keeps libp2p-rtc's 4 MiB channel window full. */
 export const CHUNK = 256 * 1024;
 export const LINK_BASE = 'https://free-network.github.io/tolo/#';
@@ -26,7 +28,7 @@ export type Msg =
 
 // Plain CBOR maps and byte strings, as the CLI's ciborium writes them: no records, no tags.
 // `int64AsNumber` (offsets past 4 GiB) is missing from cbor-x's typings.
-const cbor = new Encoder({ useRecords: false, tagUint8Array: false, mapsAsObjects: true, ...{ int64AsNumber: true } });
+const cbor = new Encoder({ useRecords: false, tagUint8Array: false, mapsAsObjects: true, variableMapSize: true, ...{ int64AsNumber: true } });
 
 export const encode = (msg: Msg): Uint8Array => cbor.encode(msg);
 

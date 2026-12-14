@@ -9,10 +9,12 @@ use anyhow::{bail, ensure, Context, Result};
 
 use crate::invite::Invite;
 use crate::node::{ChanEvent, Channel, Node, RtcError};
-use crate::proto::{FileEntry, Msg, PROTOCOL, VERSION};
+use crate::proto::{protocol, FileEntry, Msg, VERSION};
 use crate::send::hash_file;
 
 const PART: &str = ".tolo-part";
+/// How long to keep looking for a sender nobody knows yet.
+const FIND_FOR: Duration = Duration::from_secs(60);
 
 pub struct Options {
     pub invite: String,
@@ -61,12 +63,7 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
     }
     let (node, identity, _incoming) = Node::connect(node_url, token, onion).await?;
     eprintln!("tolo: connecting to {}…", invite.peer);
-    let mut channel = node.open(&invite.peer, PROTOCOL, invite.hint.as_deref(), &identity).await.map_err(|e| {
-        match e.downcast_ref::<RtcError>().map(|e| e.code.as_str()) {
-            Some("not_found" | "dial_failed") => e.context("can't reach the sender: is their tolo still running? A long invite (--long) connects faster"),
-            _ => e,
-        }
-    })?;
+    let mut channel = open(&node, &identity, &invite).await?;
     channel.send(&Msg::Hello { v: VERSION, token: invite.token.to_vec() }.encode()).await?;
     let (files, dirs) = match next(&mut channel).await? {
         Msg::Manifest { files, dirs } => (files, dirs),
@@ -82,6 +79,30 @@ pub async fn run(node_url: &str, token: Option<&str>, onion: bool, options: Opti
         }
     }
     Ok(())
+}
+
+/// Opens the invite's channel. A sender is found through records that take a few seconds to
+/// spread after its node starts, and its first ones may lack the relay circuits it gets later,
+/// so `not_found` and `dial_failed` are retried for a while.
+async fn open(node: &Node, identity: &crate::node::Identity, invite: &Invite) -> Result<Channel> {
+    let started = Instant::now();
+    loop {
+        let error = match node.open(&invite.peer, &protocol(&invite.token), invite.hint.as_deref(), identity).await {
+            Ok(channel) => return Ok(channel),
+            Err(e) => e,
+        };
+        match error.downcast_ref::<RtcError>().map(|e| e.code.as_str()) {
+            Some("not_found" | "dial_failed") if started.elapsed() < FIND_FOR => {
+                eprintln!("tolo: can't reach the sender yet ({error:#}); trying again…");
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            Some("not_found" | "dial_failed") => {
+                return Err(error.context("can't reach the sender: is their tolo still running? A long invite (--long) connects faster"))
+            }
+            Some("unsupported_protocol") => return Err(error.context("the sender isn't sharing this invite (any more)")),
+            _ => return Err(error),
+        }
+    }
 }
 
 async fn download(channel: &mut Channel, files: &[FileEntry], dirs: &[String], out: &Path, force: bool) -> Result<()> {

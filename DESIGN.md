@@ -17,10 +17,10 @@ Both can send and receive, and speak the same wire protocol to each other.
 sender                                                   receiver
 tolo send ./photos --downloads 3
   ├ connect to rtc-node (CLI) / start in-page node (web)
-  ├ register /tolo/1, hash files, build manifest
+  ├ hash files, register /tolo/1/<id>
   └ print invite: tolo1.<peer>.<token>  ──(out of band)──▶ tolo recv <invite>
                                                             ├ connect to rtc-node / start node
-                                                            └ open(peer, /tolo/1, {hint?})
+                                                            └ open(peer, /tolo/1/<id>, {hint?})
             ◀─────────────── hello {token} ──────────────────┤
             ├─────────────── manifest ──────────────────────▶│
             ◀─────────────── get {file, offset} ─────────────┤  one file at a time
@@ -46,7 +46,9 @@ tolo1.<peer id>.<token>.<hint>     long (--long, and always with --onion), ~600 
   it. It contains dots, so it comes last: split on the first three dots only.
 
 A short invite has the receiver's node find the sender by peer id (libp2p-rtc's gossipsub and
-DHT records), which takes a few seconds the first time. The hint saves that lookup, and is the
+DHT records). Those take a few seconds to spread after the sender's node starts (longer for a
+browser's), and its first ones may lack the relay circuits it gets later, so the receiver
+retries `not_found` and `dial_failed` every 3 s for a minute, saying so. The hint saves that lookup, and is the
 only way to reach an onion-only sender: onion-only nodes connect only over Tor, so their
 records can't be relied on. `--onion` therefore always prints the long form.
 
@@ -73,7 +75,12 @@ dead when either runs out or the sender stops; state lives only in the sender's 
 
 ## Wire protocol: `/tolo/1`
 
-One libp2p-rtc channel per download, protocol `/tolo/1`, framing `messages` (reliable, ordered,
+One libp2p-rtc channel per download, on the invite's own protocol `/tolo/1/<id>`: `<id>` is the
+first 16 hex digits of BLAKE3(token). One rtc-node registers a protocol for one session only, so
+a shared name would let only one `tolo send` run per machine (and one share per tab); with the
+id, each invite has its own, and opening a finished invite fails with libp2p's
+`unsupported_protocol`, which the receiver reports as "not shared any more". The id is a hash, so
+it doesn't reveal the token. Framing `messages` (reliable, ordered,
 survives connection changes; 16 MiB per message, a window of 16 messages / 4 MiB). Each message
 is one CBOR map with a `t` field.
 
@@ -154,7 +161,7 @@ A static site on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
 
 - `RtcNode.start()` on load; identity and known peers persist in localStorage.
 - **Send:** pick files or a folder (`<input type=file multiple>`, `webkitdirectory`) or drop them.
-  The page hashes them (BLAKE3, in wasm), registers `/tolo/1` and shows the invite link with a
+  The page hashes them (BLAKE3, in wasm), registers the invite's protocol and shows the invite link with a
   copy button, and a "long link" switch that adds the hint. The invite lives as long as the tab.
 - **Receive:** opening a link with `#tolo1.…` starts the download.
   - With the File System Access API (`showDirectoryPicker`, Chromium): writes into the chosen
