@@ -117,12 +117,24 @@ tolo send <path>... [--downloads N] [--expires D]   # prints the invite and the 
 tolo recv <invite|link> [-o DIR] [--force]
   --node ws://127.0.0.1:7700   # rtc-node to use
   --token T                    # for an rtc-node that isn't on this machine
+  --onion                      # use a Tor-only identity: the peer never learns our IP
 ```
 
 - Connects to `<node>/v3` (subprotocol `libp2p-rtc.v3`), `hello` with `app: "tolo"`,
   `scopes: {protocols: ["/tolo/"]}` and `auth.fsNonce`, and answers the `fs` challenge from
   rtc-node's `auth-cookie`: no prompt, nothing stored. With `--token` it sends `auth.token`
   instead. See libp2p-rtc's PROTOCOL.md, *Version 3*.
+- `--onion` asks `hello` for `regular: false, onionOnly: true`: the session gets its own
+  Tor-only node, with a peer id and onion address made for it (libp2p-rtc PROTOCOL.md,
+  *Version 2*). Sending, the invite's hint carries only the onion address, so the receiver never
+  sees the sender's IP; the onion service takes up to a few minutes to become reachable, and
+  tolo prints the invite at once and says so. Receiving, the sender never sees the receiver's
+  IP. The identity is forgotten when tolo exits, so an onion receiver that restarts is a new
+  receiver to the sender (it still resumes from its part files, but takes a new place in
+  `--downloads`).
+- Without `--onion`, the regular identity with Tor as last resort (`tor: "auto"`). An invite
+  whose hint has only onion addresses is still received over Tor, but the receiver's regular
+  identity reveals its addresses to the sender; tolo says so and suggests `--onion`.
 - No running rtc-node: tolo exits with an error saying how to start one. It doesn't start or
   bundle one.
 - Sends `data` as channel credit allows; the receiver writes as it reads, so memory stays at a
@@ -148,6 +160,8 @@ A static site on GitHub Pages, TypeScript, using `@libp2p-rtc/web`.
   (on both ends: relay to relay). Relays limit a circuit to 256 MiB and 1 h by default; the
   channel resumes on a new circuit when one ends, at the cost of relay credit, which the node
   earns and pays by itself.
+- Browsers have no Tor: an invite whose hint has only onion addresses (sent with `--onion`)
+  can't be received in the browser, and the page says to use the CLI.
 
 ## Repository
 
@@ -161,14 +175,13 @@ tests/             end-to-end tests
 
 - CLI ↔ CLI end to end: two rtc-nodes on loopback, send a tree with empty files, an empty
   directory and an executable; kill the receiver halfway and resume; a tampered part file; an
-  invite past `--downloads` and past `--expires`; a manifest with hostile paths.
+  invite past `--downloads` and past `--expires`; a manifest with hostile paths. `--onion` on
+  both ends over libp2p-rtc's private Tor network (chutney, NixOS VM test).
 - Browser ↔ CLI end to end with Playwright, both directions.
 - CI runs both on Linux, and the CLI tests on macOS and Windows.
 
 ## Later
 
-- `--onion`: send from a session's onion-only identity (rtc-node v2 `onionOnly`), so the invite
-  doesn't reveal the sender's IP. Not for browsers (no Tor).
 - Verified partial chunks (BLAKE3/bao) instead of checking whole files at the end.
 - One-to-many: libp2p-rtc's replicator streams carry one upload to many receivers, but drop
   frames for slow ones; it would need a repair path on top.
